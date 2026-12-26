@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8"><meta name="theme-color" content="#17251f"><meta name="description" content="Eldoria – fantasy RPG 3D"><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icons/icon-192.png"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Eldoria – Fantasy RPG</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;color:#fff;font-family:system-ui,Arial}
+#game{display:block;width:100%;height:100%;touch-action:none}
+#hud{position:fixed;inset:12px auto auto 12px;z-index:3;pointer-events:none;text-shadow:0 2px 4px #000}
+.panel{background:#101820bb;border:1px solid #d6c18a88;border-radius:10px;padding:9px 12px;margin-bottom:8px;min-width:190px}
+#healthbar{height:9px;background:#472323;border-radius:8px;overflow:hidden;margin-top:5px}#health{height:100%;width:100%;background:#c64e42}
+#help{position:fixed;right:12px;top:12px;z-index:3;background:#101820bb;border:1px solid #d6c18a88;border-radius:10px;padding:10px;font-size:12px;max-width:230px}
+#message{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:4;background:#101820dd;border:1px solid #d6c18a;border-radius:12px;padding:12px 18px;display:none;text-align:center}
+#mobile{display:none;position:fixed;inset:auto 0 16px 0;z-index:5;pointer-events:none}
+#stick{position:absolute;left:20px;bottom:0;width:116px;height:116px;border-radius:50%;background:#ffffff22;border:2px solid #ffffff66;pointer-events:auto;touch-action:none}
+#nub{position:absolute;left:35px;top:35px;width:42px;height:42px;border-radius:50%;background:#e8d6a8bb}
+#actions{position:absolute;right:20px;bottom:12px;display:flex;gap:12px;pointer-events:auto}
+.action{width:62px;height:62px;border-radius:50%;border:1px solid #e8d6a8;background:#253b39dd;color:white;font-size:12px;font-weight:bold;touch-action:none}
+@media(max-width:800px){#mobile{display:block}#help{top:auto;bottom:145px;right:10px;max-width:165px;font-size:10px}#hud{font-size:12px}.panel{min-width:150px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div class="panel"><b>ELDORIA</b> <span style="color:#e8d6a8">• Prototyp RPG</span><div>Wędrowiec · Poziom 1</div><div id="hptext">Życie: 100 / 100</div><div id="healthbar"><div id="health"></div></div><div id="xp">Kryształy: 0 · XP: 0</div></div>
+</div>
+<div id="help">WASD – ruch · mysz – kamera<br>Spacja – skok · LPM – atak<br>Znajdź świecące kryształy!</div>
+<div id="message"></div>
+<div id="mobile"><div id="stick"><div id="nub"></div></div><div id="actions"><button class="action" id="jump">SKOK</button><button class="action" id="attack">ATAK</button></div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+}
+const canvas=document.querySelector('#game');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x9db7c2); scene.fog=new THREE.Fog(0x9db7c2,28,95);
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,180);
+scene.add(new THREE.HemisphereLight(0xc9e5ff,0x40502b,2.0));
+const sun=new THREE.DirectionalLight(0xffe4b5,2.6); sun.position.set(-25,38,18); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); scene.add(sun);
+const mat=(color,roughness=.9)=>new THREE.MeshStandardMaterial({color,roughness});
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(180,180,1,1),mat(0x526b3b)); ground.rotation.x=-Math.PI/2; ground.receiveShadow=true; scene.add(ground);
+// rolling hills around the playable meadow
+for(let i=0;i<22;i++){let a=i/22*Math.PI*2,r=48+(i%3)*7;let h=8+(i%5)*2;let hill=new THREE.Mesh(new THREE.ConeGeometry(13,h,7),mat(i%2?0x536b58:0x68765b));hill.position.set(Math.cos(a)*r,h/2-1,Math.sin(a)*r);hill.rotation.y=a;hill.receiveShadow=true;scene.add(hill)}
+// distant castle silhouette
+const castle=new THREE.Group(); const stone=mat(0x777c78);
+function box(parent,x,y,z,sx,sy,sz,m){let o=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
+box(castle,0,5,-58,17,10,5,stone);box(castle,-6,9,-58,4,8,4,stone);box(castle,6,9,-58,4,8,4,stone);box(castle,0,12,-58,5,5,4,stone);scene.add(castle);
+// path
+const path=new THREE.Mesh(new THREE.PlaneGeometry(8,70),mat(0x8c7957));path.rotation.x=-Math.PI/2;path.position.set(0,.015,-28);scene.add(path);
+// trees
+const trunk=mat(0x59402b), leaves=[mat(0x294c35),mat(0x355d3b),mat(0x496b3c)];
+for(let i=0;i<85;i++){let x=(Math.random()-.5)*95,z=(Math.random()-.5)*95;if(Math.abs(x)<7&&z<8&&z>-55)continue;let g=new THREE.Group();let t=new THREE.Mesh(new THREE.CylinderGeometry(.22,.38,3,7),trunk);t.position.y=1.5;t.castShadow=true;g.add(t);let l=new THREE.Mesh(new THREE.ConeGeometry(1.7,4.2,7),leaves[i%3]);l.position.y=4;l.castShadow=true;g.add(l);g.position.set(x,0,z);scene.add(g)}
+// player model
+const player=new THREE.Group();scene.add(player);
+const skin=mat(0xe0b68b),cloth=mat(0x344c66),leather=mat(0x493326),metal=mat(0xaab5b9,.35);
+const torso=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.85,4,8),cloth);torso.position.y=1.35;torso.castShadow=true;player.add(torso);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.31,16,12),skin);head.position.y=2.12;head.castShadow=true;player.add(head);
+const hair=new THREE.Mesh(new THREE.SphereGeometry(.32,12,8,0,Math.PI*2,0,Math.PI/2),leather);hair.position.y=2.22;player.add(hair);
+for(let s of [-1,1]){let leg=new THREE.Mesh(new THREE.CapsuleGeometry(.19,.62,3,7),leather);leg.position.set(s*.23,.48,0);leg.castShadow=true;player.add(leg);let arm=new THREE.Mesh(new THREE.CapsuleGeometry(.15,.58,3,7),skin);arm.position.set(s*.58,1.42,0);arm.rotation.z=s*.16;player.add(arm)}
+const sword=new THREE.Group();let blade=new THREE.Mesh(new THREE.BoxGeometry(.09,.85,.13),metal);blade.position.y=.53;sword.add(blade);let guard=new THREE.Mesh(new THREE.BoxGeometry(.42,.08,.16),mat(0xb58a43));guard.position.y=.1;sword.add(guard);let grip=new THREE.Mesh(new THREE.CylinderGeometry(.055,.055,.35,8),leather);grip.position.y=-.12;sword.add(grip);sword.position.set(.72,1.25,.1);sword.rotation.z=-.4;player.add(sword);
+player.position.set(0,0,5);
+// crystals
+const crystals=[];const crystalMat=new THREE.MeshStandardMaterial({color:0x55eaff,emissive:0x1689bb,emissiveIntensity:2,roughness:.2});
+for(let i=0;i<13;i++){let c=new THREE.Mesh(new THREE.OctahedronGeometry(.55),crystalMat);c.position.set((Math.random()-.5)*38,.8,(Math.random()-.5)*48-10);c.castShadow=true;scene.add(c);crystals.push(c)}
+// training monsters
+const enemies=[];
+for(let i=0;i<5;i++){let e=new THREE.Group();let body=new THREE.Mesh(new THREE.SphereGeometry(.7,12,10),mat(0x64734b));body.scale.y=1.3;body.position.y=.9;e.add(body);let eyeMat=new THREE.MeshStandardMaterial({color:0xffcc66,emissive:0x995500});for(let s of [-1,1]){let eye=new THREE.Mesh(new THREE.SphereGeometry(.09,8,8),eyeMat);eye.position.set(s*.25,1.35,.55);e.add(eye)}e.position.set((Math.random()-.5)*28,.0,-12-Math.random()*25);scene.add(e);enemies.push({mesh:e,hp:3,alive:true})}
+let yaw=0,pitch=.18,health=100,xp=0,crystalCount=0,attackCooldown=0,attackAnim=0,vy=0,onGround=true;
+const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'){e.preventDefault();jump()}});addEventListener('keyup',e=>keys[e.code]=false);
+let dragging=false,lastX=0,lastY=0;
+canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button===2){dragging=true;lastX=e.clientX;lastY=e.clientY}else if(e.pointerType==='mouse'&&e.button===0)attack()});
+addEventListener('pointerup',()=>dragging=false);addEventListener('pointermove',e=>{if(dragging){yaw-=(e.clientX-lastX)*.006;pitch=Math.max(-.1,Math.min(.65,pitch+(e.clientY-lastY)*.003));lastX=e.clientX;lastY=e.clientY}});
+canvas.addEventListener('contextmenu',e=>e.preventDefault());
+function jump(){if(onGround){vy=7;onGround=false}}
+function attack(){if(attackCooldown>0)return;attackCooldown=.55;attackAnim=.28;for(const e of enemies){if(e.alive&&e.mesh.position.distanceTo(player.position)<3.2){e.hp--;if(e.hp<=0){e.alive=false;scene.remove(e.mesh);xp+=30;show('Pokonano potwora! +30 XP');updateHud()}else show('Trafienie! Jeszcze '+e.hp+'');}}}
+document.querySelector('#jump').onclick=jump;document.querySelector('#attack').onclick=attack;
+let joy={x:0,y:0},stick=document.querySelector('#stick'),nub=document.querySelector('#nub'),stickId=null;
+stick.addEventListener('pointerdown',e=>{stickId=e.pointerId;stick.setPointerCapture(stickId);moveJoy(e)});
+stick.addEventListener('pointermove',e=>{if(e.pointerId===stickId)moveJoy(e)});
+function moveJoy(e){let r=stick.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),len=Math.hypot(dx,dy),k=Math.min(1,48/(len||1));joy.x=dx*k/48;joy.y=dy*k/48;nub.style.transform=`translate(${joy.x*38}px,${joy.y*38}px)`}
+function resetJoy(){stickId=null;joy={x:0,y:0};nub.style.transform=''}stick.addEventListener('pointerup',resetJoy);stick.addEventListener('pointercancel',resetJoy);
+let touchLook=null;canvas.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'&&e.clientX>innerWidth*.38)touchLook={x:e.clientX,y:e.clientY,id:e.pointerId}});
+canvas.addEventListener('pointermove',e=>{if(touchLook&&e.pointerId===touchLook.id){yaw-=(e.clientX-touchLook.x)*.008;pitch=Math.max(-.1,Math.min(.65,pitch+(e.clientY-touchLook.y)*.004));touchLook.x=e.clientX;touchLook.y=e.clientY}});
+canvas.addEventListener('pointerup',e=>{if(touchLook&&e.pointerId===touchLook.id)touchLook=null});
+const msg=document.querySelector('#message');let msgTimer;function show(t){msg.textContent=t;msg.style.display='block';clearTimeout(msgTimer);msgTimer=setTimeout(()=>msg.style.display='none',1900)}
+function updateHud(){document.querySelector('#hptext').textContent=`Życie: ${health} / 100`;document.querySelector('#health').style.width=health+'%';document.querySelector('#xp').textContent=`Kryształy: ${crystalCount} · XP: ${xp}`}
+const clock=new THREE.Clock();
+function loop(){requestAnimationFrame(loop);let dt=Math.min(clock.getDelta(),.04);attackCooldown=Math.max(0,attackCooldown-dt);attackAnim=Math.max(0,attackAnim-dt);
+let forward=(keys.KeyW?1:0)-(keys.KeyS?1:0)-joy.y,right=(keys.KeyD?1:0)-(keys.KeyA?1:0)+joy.x;
+let len=Math.hypot(forward,right);if(len>1){forward/=len;right/=len}
+const dir=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));const side=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+player.position.addScaledVector(dir,forward*7*dt);player.position.addScaledVector(side,right*7*dt);
+player.position.x=THREE.MathUtils.clamp(player.position.x,-43,43);player.position.z=THREE.MathUtils.clamp(player.position.z,-48,42);
+if(len>.08)player.rotation.y=Math.atan2(dir.x*forward+side.x*right,dir.z*forward+side.z*right);
+vy-=18*dt;player.position.y+=vy*dt;if(player.position.y<=0){player.position.y=0;vy=0;onGround=true}
+sword.rotation.z=-.4-(attackAnim>0?Math.sin((attackAnim/.28)*Math.PI)*1.8:0);
+for(let i=crystals.length-1;i>=0;i--){let c=crystals[i];c.rotation.y+=dt*1.4;c.position.y=.8+Math.sin(performance.now()*.002+i)*.16;if(c.position.distanceTo(new THREE.Vector3(player.position.x,player.position.y+.8,player.position.z))<1.6){scene.remove(c);crystals.splice(i,1);crystalCount++;xp+=10;show('Zebrano kryształ! +10 XP');updateHud()}}
+for(const e of enemies){if(!e.alive)continue;e.mesh.lookAt(player.position.x,0,player.position.z);if(e.mesh.position.distanceTo(player.position)<1.7){health=Math.max(0,health-10*dt);updateHud();if(health===0)show('Wyczerpałeś siły. Odrodzenie!');}}
+if(health===0){health=100;player.position.set(0,0,5);updateHud()}
+const target=new THREE.Vector3(player.position.x,player.position.y+1.5,player.position.z);
+const horizontal= new THREE.Vector3(Math.sin(yaw)*8,0,Math.cos(yaw)*8);
+const offset=new THREE.Vector3(horizontal.x,4.2+pitch*5,horizontal.z);
+camera.position.lerp(target.clone().add(offset),1-Math.pow(.001,dt));camera.lookAt(target);
+renderer.render(scene,camera)}
+loop();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+show('Witaj w Eldorii! Zbierz kryształy i pokonaj potwory.');
+</script>
+</body></html>
